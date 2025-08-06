@@ -18,20 +18,50 @@ ENV PATH=$PATH:/usr/local/go/bin
 ENV GOPATH=/go
 ENV PATH=$PATH:$GOPATH/bin
 
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    linux-source \
+    bc \
+    flex \
+    bison \
+    libncurses-dev \
+    libelf-dev \
+    kmod \
+    bash
+
+RUN tar -xf /usr/src/linux-source-*.tar.bz2 -C /usr/src
+
 WORKDIR /build/busybox
 RUN curl -L -o /tmp/busybox.tar.bz2 https://busybox.net/downloads/busybox-${BUSYBOX_VERSION}.tar.bz2 \
-    && tar xjvf /tmp/busybox.tar.bz2 --strip-components=1 -C /build/busybox \
-    && make defconfig \
-    && sed -i -e "s/^CONFIG_FEATURE_SYSLOGD_READ_BUFFER_SIZE=.*/CONFIG_FEATURE_SYSLOGD_READ_BUFFER_SIZE=2048/" .config \
-    && make \
-    && cp busybox /usr/local/bin/
+    && tar xjvf /tmp/busybox.tar.bz2 --strip-components=1 -C /build/busybox
+#    && make defconfig \
+ #   && sed -i -e "s/^CONFIG_FEATURE_SYSLOGD_READ_BUFFER_SIZE=.*/CONFIG_FEATURE_SYSLOGD_READ_BUFFER_SIZE=2048/" .config \
+  #  && make \
+   # && cp busybox /usr/local/bin/
+WORKDIR /build/busybox
+
+RUN bash -c '\
+    make defconfig && \
+    sed -i -e "s/^CONFIG_FEATURE_SYSLOGD_READ_BUFFER_SIZE=.*/CONFIG_FEATURE_SYSLOGD_READ_BUFFER_SIZE=2048/" .config && \
+    make -j$(nproc) 2>&1 | tee /tmp/busybox-make.log; \
+    status=${PIPESTATUS[0]}; \
+    if [[ $status -ne 0 ]]; then \
+        echo "Build failed. Showing log:"; \
+        cat /tmp/busybox-make.log; \
+        exit $status; \
+    fi && \
+    cp busybox /usr/local/bin/ \
+'
 
 WORKDIR /build/env2cfg
 COPY ./env2cfg/ /build/env2cfg/
 RUN if [ "${TESTS:-true}" = true ]; then \
-    pip3 install tox \
-    && tox \
-    ; \
+    apt-get update \
+    && apt install -y python3.12-venv \  
+    && python3 -m venv /tmp/venv \
+    && /tmp/venv/bin/pip install --upgrade pip \
+    && /tmp/venv/bin/pip install --upgrade tox\
+    && /tmp/venv/bin/tox ; \
     fi
 RUN python3 setup.py bdist --format=gztar
 
